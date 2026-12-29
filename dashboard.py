@@ -31,7 +31,7 @@ REFRESH_SECONDS = 900  # 每 15 分鐘自動更新資料（不會登出）
 CERT_ANCHOR_TIME = pd.Timestamp("2026-03-31 12:30:00")
 CERT_ANCHOR_COUNT = 56
 CERT_ANCHOR_LEFTOVER_KWH = 286.691
-CERT_TARGET = 210
+CERT_TARGET_2026 = 210  # 2027 年起，目標＝前一年的總張數（自動計算）
 
 # 各子系統固定配色（深淺不同，避免只靠色相辨識）
 SYSTEM_COLOR_RULES = [
@@ -298,15 +298,31 @@ def summarize(df, tw_now):
     s["cert_leftover"] = total_leftover % 1000
     s["certs"] = CERT_ANCHOR_COUNT + s["new_certs"]
 
-    remaining_kwh = (CERT_TARGET - s["certs"]) * 1000 - s["cert_leftover"]
+    def certs_before(year):
+        """從 2026 年起累加到該年 1/1 00:00 的張數（那筆的增量是前一年最後 15 分鐘的發電）"""
+        if year <= CERT_ANCHOR_TIME.year:
+            return 0
+        in_range = (df["紀錄時間"] > CERT_ANCHOR_TIME) & (df["紀錄時間"] <= pd.Timestamp(year=year, month=1, day=1))
+        kwh = CERT_ANCHOR_LEFTOVER_KWH + df[in_range]["每段發電量(kWh)"].sum()
+        return CERT_ANCHOR_COUNT + int(kwh // 1000)
+
+    # 每年重新起算，未滿 1,000 度的零頭帶到新的一年
+    s["certs"] -= certs_before(cur_year)
+    if cur_year <= CERT_ANCHOR_TIME.year:
+        target = CERT_TARGET_2026
+    else:
+        target = certs_before(cur_year) - certs_before(cur_year - 1)
+    s["cert_target"] = target
+
+    remaining_kwh = (target - s["certs"]) * 1000 - s["cert_leftover"]
     last30 = df[df["紀錄時間"] > latest - pd.Timedelta(days=30)]["每段發電量(kWh)"].sum()
     daily_avg = last30 / 30.0
     if remaining_kwh <= 0:
-        s["cert_eta"] = f"已達成年度目標 {CERT_TARGET} 張。"
+        s["cert_eta"] = f"已達成年度目標 {target} 張。"
     elif daily_avg > 0:
         eta = today + datetime.timedelta(days=math.ceil(remaining_kwh / daily_avg))
         eta_text = f"{eta.month} 月 {eta.day} 日" if eta.year == cur_year else f"{eta.year} 年 {eta.month} 月 {eta.day} 日"
-        s["cert_eta"] = f"依近 30 日平均（{daily_avg:,.0f} kWh／日）推估，預計 {eta_text}前後達成 {CERT_TARGET} 張。"
+        s["cert_eta"] = f"依近 30 日平均（{daily_avg:,.0f} kWh／日）推估，預計 {eta_text}前後達成 {target} 張。"
     else:
         s["cert_eta"] = "近 30 日沒有發電資料，暫時無法推估達成日期。"
 
@@ -419,7 +435,8 @@ def kpi_grid_html(s):
 
 def cert_card_html(s):
     certs = s["certs"]
-    ratio = min(certs / CERT_TARGET, 1.0)
+    target = s["cert_target"]
+    ratio = min(certs / target, 1.0)
     degrees = round(ratio * 360)
     ring = f"background: conic-gradient(#E8A317 0deg {degrees}deg, #EDE8DA {degrees}deg 360deg);"
     next_pct = min(s["cert_leftover"] / 1000 * 100, 100)
@@ -428,7 +445,7 @@ def cert_card_html(s):
         f'<div class="sd-h" style="align-self:flex-start">綠電憑證進度</div>'
         f'<div class="sd-ring" style="{ring}"><div class="sd-ring-in">'
         f'<div class="sd-ring-num">{certs}</div>'
-        f'<div class="sd-label" style="margin-top:4px">目標 {CERT_TARGET} 張</div></div></div>'
+        f'<div class="sd-label" style="margin-top:4px">目標 {target} 張</div></div></div>'
         f'<div style="font-size:16px;font-weight:700">年度目標達成率 {ratio * 100:.1f}%</div>'
         '<div style="width:100%">'
         f'<div class="sd-row sd-label"><span>邁向第 {certs + 1} 張</span>'
