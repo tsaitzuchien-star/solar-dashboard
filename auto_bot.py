@@ -133,26 +133,31 @@ def run_auto_bot():
             "Cookie": cookies
         }
 
-        date_str = datetime.date.today().strftime("%Y-%m-%d")
+        # 補抓：手動執行時可在 BACKFILL_DATES 填日期（逗號分隔，例如 2026-12-23,2026-12-24），沒填就只抓今天
+        backfill = [d.strip() for d in os.environ.get("BACKFILL_DATES", "").split(",") if d.strip()]
+        date_list = backfill or [datetime.date.today().strftime("%Y-%m-%d")]
+        if backfill:
+            print(f"   📅 補抓日期：{', '.join(date_list)}")
         new_records_buffer = []
 
-        for name, eq_id in METERS.items():
-            API_URL = f"https://www.trec.org.tw/site_power/14/equipments/{eq_id}/data"
-            payload = (
-                "draw=1&columns%5B0%5D%5Bdata%5D=created_at&columns%5B0%5D%5Bname%5D=created_at"
-                "&order%5B0%5D%5Bcolumn%5D=0&order%5B0%5D%5Bdir%5D=asc"
-                f"&start=0&length=100&date={date_str}"
-            )
+        for date_str in date_list:
+          for name, eq_id in METERS.items():
+              API_URL = f"https://www.trec.org.tw/site_power/14/equipments/{eq_id}/data"
+              payload = (
+                  "draw=1&columns%5B0%5D%5Bdata%5D=created_at&columns%5B0%5D%5Bname%5D=created_at"
+                  "&order%5B0%5D%5Bcolumn%5D=0&order%5B0%5D%5Bdir%5D=asc"
+                  f"&start=0&length=100&date={date_str}"
+              )
             
-            try:
-                res = requests.post(API_URL, data=payload, headers=headers)
-                if res.status_code == 200:
-                    rows = res.json().get("data", [])
-                    for r in rows:
-                        if r['eac']:
-                            new_records_buffer.append([name, r['created_at'], r['vac'], r['iac'], r['pac'], r['eac']])
-            except Exception:
-                pass
+              try:
+                  res = requests.post(API_URL, data=payload, headers=headers)
+                  if res.status_code == 200:
+                      rows = res.json().get("data", [])
+                      for r in rows:
+                          if r['eac']:
+                              new_records_buffer.append([name, r['created_at'], r['vac'], r['iac'], r['pac'], r['eac']])
+              except Exception:
+                  pass
 
         # --- 第三階段：連線 Google 試算表並寫入 ---
         print("   ☁️ 準備將資料同步至 Google 試算表...")

@@ -2,6 +2,11 @@ name: 自動抓取發電數據機器人
 
 on:
   workflow_dispatch: # 這裡只保留接受外部 API 喚醒，以及你手動點擊的權限
+    inputs:
+      dates:
+        description: '補抓日期（逗號分隔，例如 2026-12-23,2026-12-24；留空＝只抓今天）'
+        required: false
+        default: ''
 
 # 👇 就是加了這兩行，強制機器人換上最新的 Node.js 24 引擎！
 env:
@@ -34,4 +39,5 @@ jobs:
           TREC_PASSWORD: ${{ secrets.TREC_PASSWORD }}
           # 🎯 --- [新增] 把我們設定好的密碼傳遞給 Python 程式 --- 🎯
           BOT_RUN_PASSWORD: ${{ secrets.BOT_RUN_PASSWORD }}
+          BACKFILL_DATES: ${{ inputs.dates }}
         run: python auto_bot.py
